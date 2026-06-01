@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Sacolão Folha Verde - Sistema</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f3f4f6;
+            -webkit-user-select: none;
+            user-select: none;
+            overscroll-behavior-y: contain;
+        }
+        
+        input, select {
+            -webkit-user-select: text;
+            user-select: text;
+        }
+
+        input[type=number]::-webkit-inner-spin-button, 
+        input[type=number]::-webkit-outer-spin-button { 
+            -webkit-appearance: none; 
+            margin: 0; 
+        }
+        input[type=number] { -moz-appearance: textfield; }
+
+        .tab-content { display: none; animation: fadeIn 0.3s ease-in-out; }
+        .tab-content.active { display: block; }
+        
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        #toast {
+            visibility: hidden; min-width: 250px; background-color: #333; color: #fff;
+            text-align: center; border-radius: 8px; padding: 16px; position: fixed;
+            z-index: 100; left: 50%; bottom: 90px; transform: translateX(-50%);
+            font-size: 16px; opacity: 0; transition: opacity 0.3s, bottom 0.3s;
+        }
+        #toast.show { visibility: visible; opacity: 1; bottom: 110px; }
+
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        #loading-overlay {
+            position: fixed; inset: 0; background: rgba(255,255,255,0.9); z-index: 9999;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+        }
+        .spinner {
+            border: 4px solid rgba(16, 185, 129, 0.2); border-left-color: #10b981;
+            border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="flex flex-col h-screen max-w-md mx-auto bg-gray-50 shadow-xl relative">
+
+    <!-- Tela de Carregamento Firebase -->
+    <div id="loading-overlay">
+        <div class="spinner mb-4"></div>
+        <p class="text-emerald-700 font-bold text-lg">Conectando à Nuvem...</p>
+        <p class="text-gray-500 text-sm mt-2">Sincronizando dados das lojas</p>
+    </div>
+
+    <!-- Cabeçalho -->
+    <header class="bg-emerald-600 text-white p-4 shadow-md z-10 rounded-b-xl">
+        <div class="flex justify-between items-center mb-3">
+            <h1 class="text-2xl font-bold">Gestão Diária</h1>
+            <div class="bg-emerald-800 px-2 py-1 rounded-md text-xs font-bold shadow-inner" id="status-nuvem">
+                ☁️ Online
+            </div>
+        </div>
+        
+        <!-- Botões de Troca de Loja -->
+        <div class="flex bg-emerald-700 p-1 rounded-xl mb-2">
+            <button onclick="mudarLoja('paranoa')" id="btn-loja-paranoa" class="flex-1 py-2.5 rounded-lg text-base font-bold bg-white text-emerald-800 shadow transition-all">
+                📍 Paranoá
+            </button>
+            <button onclick="mudarLoja('itapoa')" id="btn-loja-itapoa" class="flex-1 py-2.5 rounded-lg text-base font-bold text-emerald-100 transition-all">
+                📍 Itapoã
+            </button>
+        </div>
+
+        <p id="header-subtitle" class="text-emerald-100 text-center text-sm font-medium">Lista de Compras (Ceasa/Frutas)</p>
+    </header>
+
+    <!-- Área Principal Conteúdo -->
+    <main class="flex-1 overflow-y-auto p-4 pb-24" id="main-content">
+        
+        <!-- ABA 1: LISTA DE COMPRAS -->
+        <div id="tab-lista" class="tab-content active">
+            <div class="bg-white p-4 rounded-xl shadow-sm mb-6 border border-gray-100">
+                <label for="novoItem" class="block text-gray-700 font-semibold mb-2 text-base" id="label-adicionar-compras">
+                    Adicionar Produto (Hoje)
+                </label>
+                <div class="relative">
+                    <div class="flex gap-2">
+                        <input type="text" id="novoItem" placeholder="Pesquise ou digite..." 
+                               class="flex-1 bg-gray-100 border border-gray-300 text-gray-900 text-lg rounded-lg focus:ring-emerald-500 focus:border-emerald-500 block p-3"
+                               oninput="filtrarSugestoes()"
+                               onkeypress="handleEnterCompras(event)"
+                               autocomplete="off">
+                        <button onclick="adicionarItemCompra()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg px-5 flex items-center justify-center transition-colors shadow-md active:scale-95">
+                            <i data-lucide="plus" class="w-7 h-7"></i>
+                        </button>
+                    </div>
+                    <div id="sugestoes-container" class="absolute z-20 w-full bg-white border border-gray-200 rounded-lg shadow-2xl mt-1 hidden max-h-64 overflow-y-auto divide-y divide-gray-100"></div>
+                </div>
+            </div>
+
+            <div class="flex justify-between items-end mb-4 px-2">
+                <h2 class="text-lg font-bold text-gray-800">Itens de Hoje</h2>
+                <div class="text-sm font-semibold text-emerald-600 bg-emerald-100 px-3 py-1 rounded-full" id="contador-compras">0 itens</div>
+            </div>
+
+            <div id="lista-compras" class="space-y-4"></div>
+            
+            <div id="empty-compras" class="text-center text-gray-500 mt-10 hidden">
+                <i data-lucide="shopping-basket" class="w-16 h-16 mx-auto mb-3 text-gray-300"></i>
+                <p class="text-base">Nenhum produto listado hoje.<br>Adicione acima.</p>
+            </div>
+        </div>
+
+        <!-- ABA 2: DESPESAS EXTRAS -->
+        <div id="tab-despesas" class="tab-content">
+            <div class="bg-white p-4 rounded-xl shadow-sm mb-6 border border-gray-100">
+                <label class="block text-gray-700 font-semibold mb-2 text-base" id="label-adicionar-despesas">
+                    Lançar Despesa (Hoje)
+                </label>
+                
+                <div class="flex gap-2 overflow-x-auto no-scrollbar mb-4 pb-1">
+                    <button onclick="preencherDespesa('Disel')" class="whitespace-nowrap px-3 py-1.5 bg-gray-100 text-gray-700 rounded-full text-sm font-medium hover:bg-emerald-100 hover:text-emerald-700 active:scale-95 transition-all">⛽ Disel</button>
+                    <button onclick="preencherDespesa('Almoço')" class="whitespace-nowrap px-3 py-1.5 bg-gray-100 text-gray-700 rounded-full text-sm font-medium hover:bg-emerald-100 hover:text-emerald-700 active:scale-95 transition-all">🍽️ Almoço</button>
+                    <button onclick="preencherDespesa('Passagem')" class="whitespace-nowrap px-3 py-1.5 bg-gray-100 text-gray-700 rounded-full text-sm font-medium hover:bg-emerald-100 hover:text-emerald-700 active:scale-95 transition-all">🚌 Passagem</button>
+                    <button onclick="preencherDespesa('Vale')" class="whitespace-nowrap px-3 py-1.5 bg-gray-100 text-gray-700 rounded-full text-sm font-medium hover:bg-emerald-100 hover:text-emerald-700 active:scale-95 transition-all">💸 Vale</button>
+                    <button onclick="preencherDespesa('L.A.')" class="whitespace-nowrap px-3 py-1.5 bg-gray-100 text-gray-700 rounded-full text-sm font-medium hover:bg-emerald-100 hover:text-emerald-700 active:scale-95 transition-all">🏢 L.A.</button>
+                </div>
+
+                <div class="flex flex-col gap-3">
+                    <input type="text" id="novaDespesaDesc" placeholder="Descrição (ex: Almoço da equipe)" 
+                           class="w-full bg-gray-100 border border-gray-300 text-gray-900 text-base rounded-lg p-3">
+                    <div class="flex gap-2">
+                        <div class="relative flex-1">
+                            <div class="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
+                                <span class="text-gray-500 font-bold">R$</span>
+                            </div>
+                            <input type="number" step="0.01" inputmode="decimal" id="novaDespesaValor" placeholder="0,00" 
+                                   onkeypress="handleEnterDespesas(event)"
+                                   class="w-full bg-gray-100 border border-gray-300 text-gray-900 text-lg font-bold rounded-lg p-3 pl-10">
+                        </div>
+                        <button onclick="adicionarDespesa()" class="bg-red-500 hover:bg-red-600 text-white font-bold rounded-lg px-5 flex items-center justify-center transition-colors shadow-md active:scale-95">
+                            <i data-lucide="plus" class="w-7 h-7"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex justify-between items-end mb-4 px-2">
+                <h2 class="text-lg font-bold text-gray-800">Despesas de Hoje</h2>
+                <div class="text-sm font-semibold text-red-600 bg-red-100 px-3 py-1 rounded-full" id="contador-despesas">0 itens</div>
+            </div>
+
+            <div id="lista-despesas-container" class="space-y-3"></div>
+            
+            <div id="empty-despesas" class="text-center text-gray-500 mt-10 hidden">
+                <i data-lucide="receipt" class="w-16 h-16 mx-auto mb-3 text-gray-300"></i>
+                <p class="text-base">Nenhuma despesa hoje.<br>Adicione acima.</p>
+            </div>
+        </div>
+
+        <!-- ABA 3: BALANÇO (HOJE) -->
+        <div id="tab-balanco" class="tab-content">
+            <!-- Card Consolidado Ambas as Lojas -->
+            <div class="bg-gray-800 text-white p-5 rounded-2xl shadow-lg mb-6 border border-gray-700">
+                <div class="flex justify-between items-center mb-2">
+                    <h2 class="text-sm text-gray-300 font-bold uppercase tracking-wider">Total Geral (Hoje)</h2>
+                    <i data-lucide="building-2" class="w-5 h-5 text-gray-400"></i>
+                </div>
+                <div class="text-3xl font-bold tracking-tight text-emerald-400" id="resumo-total-redes">R$ 0,00</div>
+                <p class="text-xs text-gray-400 mt-1">Soma do Paranoá + Itapoã de hoje</p>
+            </div>
+
+            <div class="border-t-2 border-dashed border-gray-200 mb-6 mx-2"></div>
+
+            <!-- Card Loja Atual -->
+            <h3 class="text-lg font-bold text-gray-800 mb-3 px-2">Resumo <span id="resumo-nome-loja" class="text-emerald-600">Paranoá</span> (Hoje)</h3>
+            
+            <div class="grid grid-cols-2 gap-3 mb-4">
+                <div class="bg-white p-4 rounded-xl shadow-sm border border-emerald-100 flex flex-col justify-center">
+                    <span class="text-xs font-bold text-gray-500 uppercase">Total Compras</span>
+                    <span class="text-lg font-bold text-emerald-600" id="resumo-subtotal-compras">R$ 0,00</span>
+                </div>
+                <div class="bg-white p-4 rounded-xl shadow-sm border border-red-100 flex flex-col justify-center">
+                    <span class="text-xs font-bold text-gray-500 uppercase">Total Despesas</span>
+                    <span class="text-lg font-bold text-red-500" id="resumo-subtotal-despesas">R$ 0,00</span>
+                </div>
+            </div>
+
+            <div class="bg-emerald-600 text-white p-5 rounded-xl shadow-md mb-6 flex justify-between items-center">
+                <span class="text-lg font-medium text-emerald-100">Custo Total Loja</span>
+                <span class="text-2xl font-bold" id="resumo-total-loja">R$ 0,00</span>
+            </div>
+
+            <button onclick="compartilharWhatsApp()" class="w-full bg-green-500 hover:bg-green-600 text-white font-bold py-4 rounded-xl shadow-md flex items-center justify-center gap-2 active:scale-95 transition-transform text-lg mb-6">
+                <i data-lucide="message-circle" class="w-6 h-6"></i>
+                Enviar Balanço p/ WhatsApp
+            </button>
+
+            <button onclick="confirmarLimparLista()" class="w-full bg-white text-red-500 font-bold py-3.5 rounded-xl border border-red-200 flex items-center justify-center gap-2 active:bg-red-50 transition-colors text-base shadow-sm">
+                <i data-lucide="trash-2" class="w-5 h-5"></i>
+                Apagar Lançamentos de Hoje
+            </button>
+        </div>
+
+        <!-- ABA 4: RELATÓRIOS (HISTÓRICO GERAL) -->
+        <div id="tab-relatorios" class="tab-content">
+            <div class="bg-white p-4 rounded-xl shadow-sm mb-6 border border-gray-100">
+                <div class="flex items-center gap-3 mb-4">
+                    <div class="p-3 bg-blue-100 rounded-lg text-blue-600"><i data-lucide="calendar-days" class="w-6 h-6"></i></div>
+                    <div>
+                        <h2 class="text-lg font-bold text-gray-800">Histórico em Nuvem</h2>
+                        <p class="text-xs text-gray-500">Acompanhe os gastos anteriores</p>
+                    </div>
+                </div>
+
+                <label class="block text-gray-700 font-semibold mb-2 text-sm">Visualizar por:</label>
+                <div class="flex gap-2 bg-gray-100 p-1 rounded-lg">
+                    <button onclick="mudarFiltroRelatorio('dia')" id="btn-filtro-dia" class="flex-1 py-2 rounded-md text-sm font-bold bg-white text-blue-600 shadow-sm transition-all">Dias</button>
+                    <button onclick="mudarFiltroRelatorio('mes')" id="btn-filtro-mes" class="flex-1 py-2 rounded-md text-sm font-bold text-gray-500 hover:text-gray-700 transition-all">Meses</button>
+                </div>
+            </div>
+
+            <div id="lista-relatorios-container" class="space-y-4">
+                <!-- Cards de relatórios injetados via JS -->
+            </div>
+            
+            <div id="empty-relatorios" class="text-center text-gray-500 mt-10 hidden">
+                <i data-lucide="folder-open" class="w-16 h-16 mx-auto mb-3 text-gray-300"></i>
+                <p class="text-base">Nenhum histórico encontrado.</p>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Navegação Inferior -->
+    <nav class="bg-white border-t border-gray-200 fixed bottom-0 w-full max-w-md pb-safe shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)] z-20">
+        <ul class="flex justify-around items-center h-20">
+            <li class="flex-1">
+                <button onclick="mudarAba('lista')" id="btn-tab-lista" class="w-full h-full flex flex-col items-center justify-center text-emerald-600 transition-colors">
+                    <i data-lucide="shopping-cart" class="w-6 h-6 mb-1"></i>
+                    <span class="text-[10px] font-bold mt-1 uppercase">Compras</span>
+                </button>
+            </li>
+            <li class="flex-1 border-l border-gray-100">
+                <button onclick="mudarAba('despesas')" id="btn-tab-despesas" class="w-full h-full flex flex-col items-center justify-center text-gray-400 transition-colors">
+                    <i data-lucide="wallet" class="w-6 h-6 mb-1"></i>
+                    <span class="text-[10px] font-bold mt-1 uppercase">Despesas</span>
+                </button>
+            </li>
+            <li class="flex-1 border-l border-gray-100">
+                <button onclick="mudarAba('balanco')" id="btn-tab-balanco" class="w-full h-full flex flex-col items-center justify-center text-gray-400 transition-colors">
+                    <i data-lucide="bar-chart-2" class="w-6 h-6 mb-1"></i>
+                    <span class="text-[10px] font-bold mt-1 uppercase">Balanço</span>
+                </button>
+            </li>
+            <li class="flex-1 border-l border-gray-100">
+                <button onclick="mudarAba('relatorios')" id="btn-tab-relatorios" class="w-full h-full flex flex-col items-center justify-center text-gray-400 transition-colors">
+                    <i data-lucide="file-clock" class="w-6 h-6 mb-1"></i>
+                    <span class="text-[10px] font-bold mt-1 uppercase">Histórico</span>
+                </button>
+            </li>
+        </ul>
+    </nav>
+
+    <!-- Toast -->
+    <div id="toast">Mensagem do sistema</div>
+
+    <!-- Modal Limpar -->
+    <div id="modal-limpar" class="hidden fixed inset-0 bg-black bg-opacity-60 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+        <div class="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl transform transition-all">
+            <div class="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                <i data-lucide="alert-triangle" class="w-8 h-8 text-red-500"></i>
+            </div>
+            <h3 class="text-xl font-bold text-gray-900 mb-2 text-center">Apagar Lançamentos?</h3>
+            <p class="text-gray-600 text-sm mb-6 text-center" id="texto-modal-limpar">Isso apagará apenas as compras e despesas lançadas HOJE no Paranoá. Deseja continuar?</p>
+            <div class="flex gap-3">
+                <button onclick="fecharModalLimpar()" class="flex-1 py-3 bg-gray-100 text-gray-800 rounded-xl font-bold text-base active:bg-gray-200">Cancelar</button>
+                <button onclick="limparListaHoje()" class="flex-1 py-3 bg-red-600 text-white rounded-xl font-bold text-base active:bg-red-700 shadow-md">Sim, Apagar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Firebase Imports e Lógica -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'sacolao-folha-verde';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+        const authToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        // Estado Global da Aplicação
+        window.lojaAtual = 'paranoa';
+        window.nomesLojas = { paranoa: 'Sacolão F.V. Paranoá', itapoa: 'Sacolão F.V. Itapoã' };
+        window.nomesCurtos = { paranoa: 'Paranoá', itapoa: 'Itapoã' };
+        
+        window.todasTransacoes = []; // Guarda TODOS os dados do Firebase (historico)
+        window.dadosHoje = { paranoa: { compras: [], despesas: [] }, itapoa: { compras: [], despesas: [] } };
+        window.filtroRelatorioAtual = 'dia';
+
+        // Obtém a data de hoje no fuso local (Formato YYYY-MM-DD)
+        const getHojeLocal = () => {
+            const d = new Date();
+            return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+        };
+        window.dataHojeStr = getHojeLocal();
+
+        window.formatarDinheiro = (valor) => {
+            return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(valor);
+        };
+
+        window.mostrarToast = (mensagem) => {
+            const toast = document.getElementById("toast");
+            toast.textContent = mensagem;
+            toast.className = "show";
+            setTimeout(() => { toast.className = toast.className.replace("show", ""); }, 3000);
+        };
+
+        async function iniciarApp() {
+            try {
+                if (authToken) await signInWithCustomToken(auth, authToken);
+                else await signInAnonymously(auth);
+
+                // Conectar ao Firestore usando regra public (disponível para todos da loja)
+                const colecaoRef = collection(db, 'artifacts', appId, 'public', 'data', 'transacoes');
+                
+                onSnapshot(colecaoRef, (snapshot) => {
+                    window.todasTransacoes = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                    processarDadosRecebidos();
+                    
+                    document.getElementById('loading-overlay').style.display = 'none';
+                }, (error) => {
+                    console.error("Erro no Firebase:", error);
+                    window.mostrarToast("Erro ao sincronizar dados!");
+                });
+
+            } catch (err) {
+                console.error("Erro na autenticação:", err);
+                document.getElementById('loading-overlay').innerHTML = `<p class="text-red-500 font-bold p-4 text-center">Erro ao conectar.<br>Recarregue a página.</p>`;
+            }
+        }
+
+        // Processa tudo que veio da nuvem
+        function processarDadosRecebidos() {
+            // Zera o estado de hoje
+            window.dadosHoje = { paranoa: { compras: [], despesas: [] }, itapoa: { compras: [], despesas: [] } };
+            
+            // Separa os dados de HOJE
+            window.todasTransacoes.forEach(t => {
+                if(t.dataIso === window.dataHojeStr) {
+                    if(t.loja && window.dadosHoje[t.loja]) {
+                        if(t.tipo === 'compra') window.dadosHoje[t.loja].compras.push(t);
+                        else if (t.tipo === 'despesa') window.dadosHoje[t.loja].despesas.push(t);
+                    }
+                }
+            });
+
+            // Ordena as listas de hoje pelo timestamp de criação
+            const sortFn = (a,b) => a.timestamp - b.timestamp;
+            window.dadosHoje.paranoa.compras.sort(sortFn); window.dadosHoje.paranoa.despesas.sort(sortFn);
+            window.dadosHoje.itapoa.compras.sort(sortFn); window.dadosHoje.itapoa.despesas.sort(sortFn);
+
+            window.renderizar();
+            window.renderizarRelatorios();
+        }
+
+        const colecaoUrl = collection(db, 'artifacts', appId, 'public', 'data', 'transacoes');
+
+        window.adicionarItemCompra = async () => {
+            if(!auth.currentUser) return;
+            const input = document.getElementById('novoItem');
+            const nome = input.value.trim();
+            if (!nome) { window.mostrarToast('Digite o produto!'); return; }
+
+            const novoDoc = {
+                loja: window.lojaAtual, tipo: 'compra', nome: nome, 
+                quantidade: '', preco: '', dataIso: window.dataHojeStr, timestamp: Date.now()
+            };
+            
+            input.value = ''; document.getElementById('sugestoes-container').classList.add('hidden');
+            await addDoc(colecaoUrl, novoDoc);
+            window.mostrarToast('Produto adicionado à nuvem!');
+        };
+
+        window.removerTransacao = async (id) => {
+            if(!auth.currentUser) return;
+            await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'transacoes', id));
+        };
+
+        // Alterado para onchange (aciona ao sair do campo) para evitar que a reconstrução do DOM roube o foco
+        window.atualizarQtdNuvem = async (id, val) => {
+            if(!auth.currentUser) return;
+            await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'transacoes', id), { quantidade: val.replace(',', '.') });
+        };
+        window.atualizarPrecoNuvem = async (id, val) => {
+            if(!auth.currentUser) return;
+            await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'transacoes', id), { preco: val.replace(',', '.') });
+        };
+        window.atualizarValorDespesaNuvem = async (id, val) => {
+            if(!auth.currentUser) return;
+            await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'transacoes', id), { valor: val.replace(',', '.') });
+        };
+
+        window.adicionarDespesa = async () => {
+            if(!auth.currentUser) return;
+            const inputDesc = document.getElementById('novaDespesaDesc');
+            const inputValor = document.getElementById('novaDespesaValor');
+            const desc = inputDesc.value.trim();
+            const valor = inputValor.value.trim().replace(',', '.');
+
+            if (!desc) { window.mostrarToast('Descreva a despesa!'); return; }
+            if (!valor || isNaN(parseFloat(valor))) { window.mostrarToast('Insira um valor válido!'); return; }
+
+            const novoDoc = {
+                loja: window.lojaAtual, tipo: 'despesa', nome: desc, 
+                valor: valor, dataIso: window.dataHojeStr, timestamp: Date.now()
+            };
+            
+            inputDesc.value = ''; inputValor.value = '';
+            await addDoc(colecaoUrl, novoDoc);
+            window.mostrarToast('Despesa salva na nuvem!');
+        };
+
+        window.limparListaHoje = async () => {
+            if(!auth.currentUser) return;
+            window.fecharModalLimpar();
+            document.getElementById('loading-overlay').style.display = 'flex';
+            
+            // Deleta apenas as transações de HOJE da loja atual
+            const transacoesDeletar = window.todasTransacoes.filter(t => t.dataIso === window.dataHojeStr && t.loja === window.lojaAtual);
+            
+            for(let t of transacoesDeletar) {
+                await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'transacoes', t.id));
+            }
+            
+            document.getElementById('loading-overlay').style.display = 'none';
+            window.mostrarToast(`Lançamentos de hoje apagados!`);
+        };
+
+        iniciarApp(); // Chama no carregamento
+    </script>
+
+    <!-- Script de Interface e UI -->
+    <script>
+        lucide.createIcons();
+
+        const produtosCatalogo = [
+            "Abacate", "Abacaxi", "Abóbora", "Abobrinha", "Acelga", "Acerola", "Agrião", "Alface", "Alho", "Ameixa", 
+            "Banana", "Batata Doce", "Batata Inglesa", "Berinjela", "Beterraba", "Brócolis", "Caju", "Caqui", "Cebola", 
+            "Cenoura", "Chuchu", "Coentro", "Couve", "Goiaba", "Hortelã", "Inhame", "Jiló", "Kiwi", "Laranja", "Limão", 
+            "Maçã", "Mamão", "Mandioca", "Manga", "Maracujá", "Melancia", "Melão", "Morango", "Pepino", "Pera", 
+            "Pimentão", "Quiabo", "Repolho", "Rúcula", "Salsa", "Tangerina", "Tomate", "Uva", "Vagem"
+        ].sort((a, b) => a.localeCompare(b)); 
+
+        function mudarLoja(novaLoja) {
+            window.lojaAtual = novaLoja;
+            const btnParanoa = document.getElementById('btn-loja-paranoa');
+            const btnItapoa = document.getElementById('btn-loja-itapoa');
+
+            if(window.lojaAtual === 'paranoa') {
+                btnParanoa.className = "flex-1 py-2.5 rounded-lg text-base font-bold bg-white text-emerald-800 shadow transition-all";
+                btnItapoa.className = "flex-1 py-2.5 rounded-lg text-base font-bold text-emerald-100 transition-all";
+            } else {
+                btnItapoa.className = "flex-1 py-2.5 rounded-lg text-base font-bold bg-white text-emerald-800 shadow transition-all";
+                btnParanoa.className = "flex-1 py-2.5 rounded-lg text-base font-bold text-emerald-100 transition-all";
+            }
+
+            document.getElementById('resumo-nome-loja').textContent = window.nomesCurtos[window.lojaAtual];
+            document.getElementById('novoItem').value = ''; 
+            document.getElementById('novaDespesaDesc').value = '';
+            document.getElementById('novaDespesaValor').value = '';
+
+            window.renderizar();
+        }
+
+        function mudarAba(abaDestino) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+            document.querySelectorAll('nav button').forEach(el => {
+                el.classList.remove('text-emerald-600'); el.classList.add('text-gray-400');
+            });
+
+            document.getElementById(`tab-${abaDestino}`).classList.add('active');
+            document.getElementById(`btn-tab-${abaDestino}`).classList.remove('text-gray-400');
+            document.getElementById(`btn-tab-${abaDestino}`).classList.add('text-emerald-600');
+
+            const subtitulo = document.getElementById('header-subtitle');
+            if(abaDestino === 'lista') subtitulo.textContent = "Lista de Compras de Hoje";
+            if(abaDestino === 'despesas') subtitulo.textContent = "Despesas Extras de Hoje";
+            if(abaDestino === 'balanco') subtitulo.textContent = "Balanço Geral de Hoje";
+            if(abaDestino === 'relatorios') subtitulo.textContent = "Histórico do Sistema";
+
+            window.renderizar();
+            if(abaDestino === 'relatorios') window.renderizarRelatorios();
+            document.getElementById('main-content').scrollTo({top: 0, behavior: 'smooth'});
+        }
+
+        function filtrarSugestoes() {
+            const query = document.getElementById('novoItem').value.trim().toLowerCase();
+            const container = document.getElementById('sugestoes-container');
+            if (query.length < 1) { container.classList.add('hidden'); return; }
+
+            const termoLimpo = query.normalize('NFD').replace(/[\u0300-\u036f]/g, "");
+            const filtrados = produtosCatalogo.filter(p => p.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, "").includes(termoLimpo));
+
+            if (filtrados.length === 0) { container.classList.add('hidden'); return; }
+
+            container.innerHTML = filtrados.map(p => `
+                <div onclick="document.getElementById('novoItem').value = '${p}'; window.adicionarItemCompra();" class="p-4 text-base font-medium text-gray-800 hover:bg-emerald-50 cursor-pointer flex items-center gap-3">
+                    <i data-lucide="search" class="w-4 h-4 text-gray-400"></i> ${p}
+                </div>
+            `).join('');
+            lucide.createIcons(); container.classList.remove('hidden');
+        }
+
+        function handleEnterCompras(e) { if (e.key === 'Enter') window.adicionarItemCompra(); }
+        function handleEnterDespesas(e) { if (e.key === 'Enter') window.adicionarDespesa(); }
+        function preencherDespesa(texto) { document.getElementById('novaDespesaDesc').value = texto; document.getElementById('novaDespesaValor').focus(); }
+
+        function calcularTotaisLojaHoje(lojaId) {
+            if(!window.dadosHoje || !window.dadosHoje[lojaId]) return { compras: 0, despesas: 0, total: 0 };
+            
+            let totalCompras = 0;
+            window.dadosHoje[lojaId].compras.forEach(i => { totalCompras += (parseFloat(i.quantidade) || 0) * (parseFloat(i.preco) || 0); });
+            let totalDespesas = 0;
+            window.dadosHoje[lojaId].despesas.forEach(i => { totalDespesas += (parseFloat(i.valor) || 0); });
+
+            return { compras: totalCompras, despesas: totalDespesas, total: totalCompras + totalDespesas };
+        }
+
+        window.atualizarTotaisUI = () => {
+            let calcAtual = calcularTotaisLojaHoje(window.lojaAtual);
+            
+            // Subtotais Visuais na Aba Compras
+            if(window.dadosHoje && window.dadosHoje[window.lojaAtual]) {
+                window.dadosHoje[window.lojaAtual].compras.forEach(item => {
+                    let q = parseFloat(item.quantidade) || 0; let p = parseFloat(item.preco) || 0;
+                    let elSub = document.getElementById(`total-item-${item.id}`);
+                    if(elSub) elSub.textContent = window.formatarDinheiro(q * p);
+                });
+            }
+
+            document.getElementById('resumo-subtotal-compras').textContent = window.formatarDinheiro(calcAtual.compras);
+            document.getElementById('resumo-subtotal-despesas').textContent = window.formatarDinheiro(calcAtual.despesas);
+            document.getElementById('resumo-total-loja').textContent = window.formatarDinheiro(calcAtual.total);
+
+            let totalRede = calcularTotaisLojaHoje('paranoa').total + calcularTotaisLojaHoje('itapoa').total;
+            document.getElementById('resumo-total-redes').textContent = window.formatarDinheiro(totalRede);
+        };
+
+        window.renderizar = () => {
+            // Só renderiza abas 1, 2, 3 se houver dadosHoje instanciado
+            if(!window.dadosHoje) return;
+
+            const listaComprasEl = document.getElementById('lista-compras');
+            const listaDespesasEl = document.getElementById('lista-despesas-container');
+            
+            const compras = window.dadosHoje[window.lojaAtual].compras;
+            const despesas = window.dadosHoje[window.lojaAtual].despesas;
+
+            document.getElementById('contador-compras').textContent = `${compras.length} itens`;
+            document.getElementById('contador-despesas').textContent = `${despesas.length} reg.`;
+
+            listaComprasEl.innerHTML = compras.map(item => `
+                <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex flex-col gap-3">
+                    <div class="flex justify-between items-center border-b border-gray-50 pb-2">
+                        <span class="text-lg font-bold text-gray-800">${item.nome}</span>
+                        <button onclick="window.removerTransacao('${item.id}')" class="p-1.5 text-gray-400 hover:text-red-500 rounded-lg">
+                            <i data-lucide="trash-2" class="w-5 h-5"></i>
+                        </button>
+                    </div>
+                    <div class="flex gap-2">
+                        <div class="flex-1">
+                            <label class="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-1">Qtd</label>
+                            <input type="number" step="0.01" inputmode="decimal" onchange="window.atualizarQtdNuvem('${item.id}', this.value)" value="${item.quantidade}" placeholder="0" 
+                                   class="w-full bg-gray-50 border border-gray-200 text-gray-900 text-base rounded-lg p-2 text-center">
+                        </div>
+                        <div class="flex-[1.5]">
+                            <label class="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-1">Preço / un</label>
+                            <div class="relative">
+                                <div class="absolute inset-y-0 left-0 flex items-center pl-2 pointer-events-none"><span class="text-gray-400 font-bold text-sm">R$</span></div>
+                                <input type="number" step="0.01" inputmode="decimal" onchange="window.atualizarPrecoNuvem('${item.id}', this.value)" value="${item.preco}" placeholder="0,00" 
+                                       class="w-full bg-gray-50 border border-gray-200 text-gray-900 text-base font-bold rounded-lg p-2 pl-7 text-right">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mt-1 flex justify-between items-center bg-gray-50 p-2 rounded border border-gray-100">
+                        <span class="text-xs font-bold text-gray-500">Subtotal Nuvem</span>
+                        <span class="text-sm font-bold text-emerald-600" id="total-item-${item.id}">R$ 0,00</span>
+                    </div>
+                </div>`).join('');
+
+            listaDespesasEl.innerHTML = despesas.map(item => `
+                <div class="bg-white p-3 rounded-xl shadow-sm border border-gray-100 flex justify-between items-center gap-3">
+                    <div class="flex-1">
+                        <span class="text-base font-semibold text-gray-800 block mb-1">${item.nome}</span>
+                    </div>
+                    <div class="relative w-28">
+                        <div class="absolute inset-y-0 left-0 flex items-center pl-2 pointer-events-none"><span class="text-gray-400 text-sm">R$</span></div>
+                        <input type="number" step="0.01" inputmode="decimal" onchange="window.atualizarValorDespesaNuvem('${item.id}', this.value)" value="${item.valor}" 
+                               class="w-full bg-gray-50 border border-gray-200 text-red-600 text-sm font-bold rounded-lg p-2 pl-7 text-right">
+                    </div>
+                    <button onclick="window.removerTransacao('${item.id}')" class="p-2 text-gray-400 hover:text-red-500"><i data-lucide="x" class="w-5 h-5"></i></button>
+                </div>`).join('');
+
+            document.getElementById('empty-compras').classList.toggle('hidden', compras.length > 0);
+            document.getElementById('empty-despesas').classList.toggle('hidden', despesas.length > 0);
+            
+            window.atualizarTotaisUI();
+            lucide.createIcons();
+        };
+
+        function formatarDataIso(isoDate) {
+            if(!isoDate) return '';
+            const partes = isoDate.split('-');
+            return `${partes[2]}/${partes[1]}/${partes[0]}`;
+        }
+        
+        function formatarMesIso(isoDate) {
+            if(!isoDate) return '';
+            const meses = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+            const partes = isoDate.split('-');
+            return `${meses[parseInt(partes[1])-1]}/${partes[0]}`;
+        }
+
+        window.mudarFiltroRelatorio = (filtro) => {
+            window.filtroRelatorioAtual = filtro;
+            
+            const btnDia = document.getElementById('btn-filtro-dia');
+            const btnMes = document.getElementById('btn-filtro-mes');
+            
+            if(filtro === 'dia') {
+                btnDia.className = "flex-1 py-2 rounded-md text-sm font-bold bg-white text-blue-600 shadow-sm transition-all";
+                btnMes.className = "flex-1 py-2 rounded-md text-sm font-bold text-gray-500 hover:text-gray-700 transition-all";
+            } else {
+                btnMes.className = "flex-1 py-2 rounded-md text-sm font-bold bg-white text-blue-600 shadow-sm transition-all";
+                btnDia.className = "flex-1 py-2 rounded-md text-sm font-bold text-gray-500 hover:text-gray-700 transition-all";
+            }
+            window.renderizarRelatorios();
+        };
+
+        window.renderizarRelatorios = () => {
+            const container = document.getElementById('lista-relatorios-container');
+            if(!window.todasTransacoes) return;
+
+            // Agrupa os dados
+            const grupos = {};
+            
+            window.todasTransacoes.forEach(t => {
+                if(!t.dataIso) return;
+                
+                // Define a chave de agrupamento (Dia ou Mês)
+                let chave = '';
+                let labelVisivel = '';
+                
+                if(window.filtroRelatorioAtual === 'dia') {
+                    chave = t.dataIso; // Ex: 2026-06-01
+                    labelVisivel = formatarDataIso(t.dataIso);
+                } else {
+                    chave = t.dataIso.substring(0, 7); // Ex: 2026-06
+                    labelVisivel = formatarMesIso(t.dataIso);
+                }
+
+                if(!grupos[chave]) {
+                    grupos[chave] = { label: labelVisivel, paranoa: 0, itapoa: 0, ordem: chave };
+                }
+
+                // Soma os valores
+                let valor = 0;
+                if(t.tipo === 'compra') valor = (parseFloat(t.quantidade) || 0) * (parseFloat(t.preco) || 0);
+                else if(t.tipo === 'despesa') valor = parseFloat(t.valor) || 0;
+
+                if(t.loja === 'paranoa') grupos[chave].paranoa += valor;
+                if(t.loja === 'itapoa') grupos[chave].itapoa += valor;
+            });
+
+            // Converte para array e ordena decrescente (mais recente primeiro)
+            const arrayGrupos = Object.values(grupos).sort((a,b) => b.ordem.localeCompare(a.ordem));
+
+            if(arrayGrupos.length === 0) {
+                container.innerHTML = '';
+                document.getElementById('empty-relatorios').classList.remove('hidden');
+                return;
+            }
+
+            document.getElementById('empty-relatorios').classList.add('hidden');
+
+            container.innerHTML = arrayGrupos.map(g => {
+                const total = g.paranoa + g.itapoa;
+                return `
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                        <div class="bg-blue-50 px-4 py-3 border-b border-blue-100 flex justify-between items-center">
+                            <span class="font-bold text-blue-900">${g.label}</span>
+                            <span class="font-bold text-lg text-blue-700">${window.formatarDinheiro(total)}</span>
+                        </div>
+                        <div class="p-4 flex justify-between gap-4">
+                            <div class="flex-1">
+                                <p class="text-xs font-bold text-gray-500 uppercase">Paranoá</p>
+                                <p class="text-base font-semibold text-gray-800">${window.formatarDinheiro(g.paranoa)}</p>
+                            </div>
+                            <div class="w-px bg-gray-100"></div>
+                            <div class="flex-1 text-right">
+                                <p class="text-xs font-bold text-gray-500 uppercase">Itapoã</p>
+                                <p class="text-base font-semibold text-gray-800">${window.formatarDinheiro(g.itapoa)}</p>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        };
+
+        // Whatsapp logic
+        window.compartilharWhatsApp = () => {
+            let calc = calcularTotaisLojaHoje(window.lojaAtual);
+            if (calc.total === 0) { window.mostrarToast('Não há valores lançados hoje para enviar!'); return; }
+
+            let texto = `*BALANÇO DO DIA*\n🏢 *${window.nomesLojas[window.lojaAtual]}*\n📅 ${formatarDataIso(window.dataHojeStr)}\n\n`;
+            
+            const itensComprados = window.dadosHoje[window.lojaAtual].compras.filter(i => (parseFloat(i.quantidade)||0)>0 && (parseFloat(i.preco)||0)>0);
+            if (itensComprados.length > 0) {
+                texto += `🛒 *COMPRAS (CEASA/FRUTAS)*\n`;
+                itensComprados.forEach(i => {
+                    let q = parseFloat(i.quantidade); let p = parseFloat(i.preco);
+                    texto += `▪️ ${i.nome}: ${window.formatarDinheiro(q*p)}\n`;
+                });
+                texto += `_Subtotal Compras: ${window.formatarDinheiro(calc.compras)}_\n\n`;
+            }
+
+            const desp = window.dadosHoje[window.lojaAtual].despesas;
+            if (desp.length > 0) {
+                texto += `💸 *OUTRAS DESPESAS*\n`;
+                desp.forEach(i => { texto += `▪️ ${i.nome}: ${window.formatarDinheiro(i.valor)}\n`; });
+                texto += `_Subtotal Despesas: ${window.formatarDinheiro(calc.despesas)}_\n\n`;
+            }
+
+            texto += `💰 *CUSTO TOTAL DA LOJA: ${window.formatarDinheiro(calc.total)}*`;
+
+            const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}`;
+            window.open(url, '_blank');
+        };
+
+        window.confirmarLimparLista = () => {
+            document.getElementById('texto-modal-limpar').textContent = `Isso apagará apenas as compras e despesas lançadas HOJE no ${window.nomesCurtos[window.lojaAtual]}. Deseja continuar?`;
+            document.getElementById('modal-limpar').classList.remove('hidden');
+        };
+        window.fecharModalLimpar = () => { document.getElementById('modal-limpar').classList.add('hidden'); };
+
+    </script>
+</body>
+</html>
